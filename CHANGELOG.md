@@ -48,6 +48,8 @@ correctly.
 - `edit` checks all values before it writes. If one value is refused, nothing changes.
 - `import csv` names each key, rating and difficulty that it refuses, and counts them. If the
   file cannot be read to the end, nothing changes.
+- `import csv` does not count a score, and does not mark it as modified, if its row changes
+  nothing. A key cell that has only spaces is empty.
 - A rating or difficulty that the library does not have yet is refused. Set it once in forScore,
   then try again.
 - Key codes with a wrong middle or last digit are not shown as a key.

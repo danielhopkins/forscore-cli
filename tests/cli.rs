@@ -416,6 +416,43 @@ fn import_links_values_and_names_refused_ones() {
 }
 
 #[test]
+fn import_ignores_rows_that_change_nothing() {
+    let library = Library::new();
+    library.execute("INSERT INTO Z_4COMPOSERS (Z_4ITEMS1, Z_10COMPOSERS) VALUES (1, 11)");
+    let before = library.bytes();
+
+    // Row 1 has the values of the library. Row 2 has empty cells and a refused rating.
+    let csv = "id,title,composer,genre,key,rating,difficulty\n\
+               1,Full,Used Composer; Unused Composer,Test Genre, C Major ,3,2\n\
+               2,,,,   ,9,\n";
+    let dry = library.import(csv, &["--dry-run"]);
+    assert!(
+        dry.stdout.contains("Would update 0 scores"),
+        "{}",
+        dry.stdout
+    );
+    let output = library.import(csv, &[]);
+    assert!(
+        output.stdout.contains("Updated 0 scores"),
+        "{}",
+        output.stdout
+    );
+    assert!(!output.stderr.contains("key refused"), "{}", output.stderr);
+    assert!(library.bytes() == before);
+
+    let output = library.import("id,key,rating\n1, C Major ,3\n2, Bb Major ,\n", &[]);
+    assert!(
+        output.stdout.contains("Updated 1 scores"),
+        "{}",
+        output.stdout
+    );
+    assert_eq!(library.item(BARE_SCORE, "ZKEY"), Some(700));
+    assert_eq!(library.item(BARE_SCORE, "Z_OPT"), Some(2));
+    assert_eq!(library.item(SCORE, "Z_OPT"), Some(1));
+    assert_eq!(library.item(SCORE, "ZMODIFIED"), None);
+}
+
+#[test]
 fn import_with_a_broken_line_changes_nothing() {
     let library = Library::new();
     let output = library.import("id,title\n1,Changed\n2,Too,many,cells\n", &[]);
