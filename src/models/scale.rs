@@ -12,7 +12,7 @@ pub struct Scale {
     pub item_column: &'static str,
     pub value_column: &'static str,
     pub max: i32,
-    /// Highest number that forscore-cli 2.6.0 and older accepted
+    /// Highest number that forscore-cli 2.7.0 and older accepted
     pub old_max: i64,
 }
 

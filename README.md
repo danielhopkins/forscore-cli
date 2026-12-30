@@ -107,12 +107,12 @@ forscore sync log                       # Recent sync activity
 
 ```bash
 forscore fixes duplicate-bookmarks      # Preview, --apply to delete
-forscore fixes suspect-values           # Values that 2.6.0 or older may have stored wrong
+forscore fixes suspect-values           # Values that older versions may have stored wrong
 forscore fixes suspect-values --all     # Also the unlikely ones
 ```
 
-Version 2.6.0 and older stored keys, ratings and difficulties wrong. `suspect-values` lists them
-and changes nothing. See the [changelog](CHANGELOG.md).
+Version 2.6.0 and older stored keys wrong. Version 2.7.0 and older stored ratings and difficulties
+wrong. `suspect-values` lists them and changes no data. See the [changelog](CHANGELOG.md).
 
 ### Export/Import
 

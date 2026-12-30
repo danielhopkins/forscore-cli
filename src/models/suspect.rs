@@ -1,9 +1,11 @@
-//! Finds values that forscore-cli 2.6.0 and older may have stored wrong.
+//! Finds values that old versions of forscore-cli may have stored wrong.
 //!
 //! Those versions made two mistakes when they stored a value:
-//! - Keys: they used 0 for a natural and 1 for a sharp. forScore uses 0 for a flat, 1 for a
-//!   natural and 2 for a sharp. "C Major" became 100, which forScore reads as Cb Major.
-//! - Rating and difficulty: they stored the number itself, not the ID of the row that holds it.
+//! - Keys (2.6.0 and older): they used 0 for a natural and 1 for a sharp. forScore uses 0 for a
+//!   flat, 1 for a natural and 2 for a sharp. "C Major" became 100, which forScore reads as
+//!   Cb Major.
+//! - Rating and difficulty (2.7.0 and older): they stored the number itself, not the ID of the
+//!   row that holds it.
 //!
 //! This module only reads.
 

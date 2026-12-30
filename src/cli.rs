@@ -421,8 +421,8 @@ pub enum FixesCommand {
         #[arg(long)]
         apply: bool,
     },
-    /// List keys, ratings and difficulties that version 2.6.0 or older may have stored wrong.
-    /// Changes nothing
+    /// List keys (from version 2.6.0 or older) and ratings and difficulties (from 2.7.0 or older)
+    /// that may be stored wrong. Changes no data
     SuspectValues {
         /// Also list values that are unlikely to be wrong
         #[arg(long)]

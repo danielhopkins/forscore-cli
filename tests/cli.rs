@@ -579,7 +579,7 @@ fn suspect_values_judges_each_value_and_changes_nothing() {
         "2 very probable",
         "4 possible",
         "1 unlikely value(s) not shown",
-        "This command changed nothing.",
+        "This command changed no data.",
     ] {
         assert!(text.stdout.contains(part), "{}", text.stdout);
     }
