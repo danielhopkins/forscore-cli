@@ -12,6 +12,8 @@ cargo fmt --check
 ```
 
 CI runs the last three on each pull request. `Cargo.lock` is in the repo; commit its changes.
+For a new version, change it in `Cargo.toml`, run `cargo build`, and commit `Cargo.lock` too, or
+CI fails.
 
 ## Structure
 
@@ -22,7 +24,8 @@ CI runs the last three on each pull request. `Cargo.lock` is in the repo; commit
 - `src/models/` - data structures and queries
   - `key.rs` - key codes
   - `scale.rs` - rating and difficulty
-  - `suspect.rs` - finds values that 2.6.0 and older stored wrong
+  - `suspect.rs` - finds values that old versions stored wrong (keys: 2.6.0 and older; ratings and
+    difficulties: 2.7.0 and older)
 - `tests/cli.rs` - runs the program against invented libraries
 - `tests/fingerprints/` - database schema of forScore, also used by the tests
 - `CHANGELOG.md` - release notes; add user-visible changes under "Unreleased"
