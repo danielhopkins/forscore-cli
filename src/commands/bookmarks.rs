@@ -4,8 +4,9 @@ use crate::error::Result;
 use crate::itm::{delete_bookmark_from_itm, update_bookmark_in_itm, ItmBookmarkUpdate};
 use crate::models::key::MusicalKey;
 use crate::models::meta::{get_or_create_composer, get_or_create_genre};
+use crate::models::scale::{DIFFICULTY, RATING};
 use crate::models::score::{get_bookmark_by_id, list_bookmarks, resolve_score};
-use crate::output::output;
+use crate::output::{output, stars};
 
 pub fn handle(cmd: BookmarksCommand) -> Result<()> {
     match cmd {
@@ -14,7 +15,7 @@ pub fn handle(cmd: BookmarksCommand) -> Result<()> {
             let score = resolve_score(&conn, &score)?;
             let bookmarks = list_bookmarks(&conn, score.id)?;
 
-            if bookmarks.is_empty() {
+            if bookmarks.is_empty() && !json {
                 println!("No bookmarks in '{}'", score.title);
             } else {
                 output(&bookmarks, json);
@@ -45,7 +46,7 @@ pub fn handle(cmd: BookmarksCommand) -> Result<()> {
                     println!("Key:        {key}");
                 }
                 if let Some(rating) = bookmark.rating {
-                    println!("Rating:     {} ({})", "★".repeat(rating as usize), rating);
+                    println!("Rating:     {} ({})", stars(rating), rating);
                 }
                 if let Some(difficulty) = bookmark.difficulty {
                     println!("Difficulty: {}", difficulty);
@@ -81,6 +82,17 @@ pub fn handle(cmd: BookmarksCommand) -> Result<()> {
 
             let bookmark = get_bookmark_by_id(&conn, id)?;
 
+            // Check all values before the first write, so that an error changes nothing
+            let key = key
+                .as_deref()
+                .map(|k| k.parse::<MusicalKey>())
+                .transpose()?;
+            let rating_row = rating.map(|r| RATING.find_row(&conn, r)).transpose()?;
+            let difficulty_row = difficulty
+                .map(|d| DIFFICULTY.find_row(&conn, d))
+                .transpose()?;
+            let conn = conn.unchecked_transaction()?;
+
             if dry_run {
                 println!("Dry run - would update bookmark ID {}:", bookmark.id);
             }
@@ -99,42 +111,36 @@ pub fn handle(cmd: BookmarksCommand) -> Result<()> {
             }
 
             // Update key
-            if let Some(key_str) = &key {
-                let key_obj = MusicalKey::try_from(key_str.as_str())?;
+            if let Some(key) = &key {
                 if dry_run {
                     println!(
                         "  Key: {} -> {}",
-                        bookmark.key.map(|k| k.to_string()).unwrap_or_default(),
-                        key_obj
+                        bookmark
+                            .key
+                            .as_ref()
+                            .map(|k| k.to_string())
+                            .unwrap_or_default(),
+                        key
                     );
                 } else {
                     conn.execute(
                         "UPDATE ZITEM SET ZKEY = ? WHERE Z_PK = ?",
-                        [key_obj.code as i64, bookmark.id],
+                        [key.code as i64, bookmark.id],
                     )?;
                 }
             }
 
             // Update rating
-            if let Some(r) = rating {
-                if !(1..=6).contains(&r) {
-                    return Err(crate::error::ForScoreError::InvalidRating(r));
-                }
+            if let (Some(r), Some(row_id)) = (rating, rating_row) {
                 if dry_run {
                     println!("  Rating: {} -> {}", bookmark.rating.unwrap_or(0), r);
                 } else {
-                    conn.execute(
-                        "UPDATE ZITEM SET ZRATING = ? WHERE Z_PK = ?",
-                        [r as i64, bookmark.id],
-                    )?;
+                    RATING.link(&conn, bookmark.id, row_id)?;
                 }
             }
 
             // Update difficulty
-            if let Some(d) = difficulty {
-                if !(1..=5).contains(&d) {
-                    return Err(crate::error::ForScoreError::InvalidDifficulty(d));
-                }
+            if let (Some(d), Some(row_id)) = (difficulty, difficulty_row) {
                 if dry_run {
                     println!(
                         "  Difficulty: {} -> {}",
@@ -142,10 +148,7 @@ pub fn handle(cmd: BookmarksCommand) -> Result<()> {
                         d
                     );
                 } else {
-                    conn.execute(
-                        "UPDATE ZITEM SET ZDIFFICULTY = ? WHERE Z_PK = ?",
-                        [d as i64, bookmark.id],
-                    )?;
+                    DIFFICULTY.link(&conn, bookmark.id, row_id)?;
                 }
             }
 
@@ -199,17 +202,14 @@ pub fn handle(cmd: BookmarksCommand) -> Result<()> {
             if !dry_run {
                 // Mark the bookmark as modified
                 mark_modified(&conn, bookmark.id)?;
+                conn.commit()?;
 
                 // Also update the ITM file for sync
                 let mut itm_update = ItmBookmarkUpdate::new();
                 itm_update.title = title.clone();
                 itm_update.composer = composer.clone();
                 itm_update.genre = genre.clone();
-                if let Some(key_str) = &key {
-                    if let Ok(key_obj) = MusicalKey::try_from(key_str.as_str()) {
-                        itm_update.key = Some(key_obj.code as i64);
-                    }
-                }
+                itm_update.key = key.map(|k| k.code as i64);
                 itm_update.rating = rating.map(|r| r as i64);
                 itm_update.difficulty = difficulty.map(|d| d as i64);
 

@@ -1,7 +1,10 @@
+use chrono::Local;
 use serde::Serialize;
 use tabled::{Table, Tabled};
 
+use crate::models::scale::RATING;
 use crate::models::score::Bookmark;
+use crate::models::suspect::Suspect;
 use crate::models::{Composer, Genre, Keyword, Library, Score, Setlist};
 
 /// Output format helper
@@ -11,6 +14,11 @@ pub fn output<T: Serialize + ToTable>(items: &[T], json: bool) {
     } else {
         println!("{}", T::to_table(items));
     }
+}
+
+/// Stars for a rating. A damaged library can hold a number that is out of range.
+pub fn stars(rating: i32) -> String {
+    "★".repeat(rating.clamp(0, RATING.max) as usize)
 }
 
 /// Output single score with clean formatting
@@ -28,7 +36,7 @@ pub fn output_score(score: &Score, json: bool) {
             println!("Key:        {key}");
         }
         if let Some(rating) = score.rating {
-            println!("Rating:     {} ({})", "★".repeat(rating as usize), rating);
+            println!("Rating:     {} ({})", stars(rating), rating);
         }
         if let Some(difficulty) = score.difficulty {
             println!("Difficulty: {}", difficulty);
@@ -94,7 +102,7 @@ impl ToTable for Score {
                 title: truncate(&s.title, 40),
                 composer: truncate(&s.composers.first().cloned().unwrap_or_default(), 30),
                 key: s.key.as_ref().map(|k| k.to_string()).unwrap_or_default(),
-                rating: s.rating.map(|r| "★".repeat(r as usize)).unwrap_or_default(),
+                rating: s.rating.map(stars).unwrap_or_default(),
             })
             .collect();
         Table::new(rows).to_string()
@@ -244,6 +252,51 @@ impl ToTable for Bookmark {
                     (Some(s), None) => format!("{}", s),
                     _ => String::new(),
                 },
+            })
+            .collect();
+        Table::new(rows).to_string()
+    }
+}
+
+#[derive(Tabled)]
+struct SuspectRow {
+    #[tabled(rename = "ID")]
+    id: i64,
+    #[tabled(rename = "Type")]
+    kind: String,
+    #[tabled(rename = "Title")]
+    title: String,
+    #[tabled(rename = "Field")]
+    field: String,
+    #[tabled(rename = "Stored")]
+    stored: i64,
+    #[tabled(rename = "forScore reads")]
+    reads_as: String,
+    #[tabled(rename = "If wrong, meant")]
+    intended: String,
+    #[tabled(rename = "Wrong?")]
+    confidence: String,
+    #[tabled(rename = "Last change")]
+    modified: String,
+}
+
+impl ToTable for Suspect {
+    fn to_table(items: &[Self]) -> String {
+        let rows: Vec<SuspectRow> = items
+            .iter()
+            .map(|s| SuspectRow {
+                id: s.id,
+                kind: s.kind.to_string(),
+                title: truncate(&s.title, 40),
+                field: s.field.to_string(),
+                stored: s.stored,
+                reads_as: s.reads_as.clone(),
+                intended: s.intended.clone().unwrap_or_default(),
+                confidence: s.confidence.to_string(),
+                modified: s
+                    .modified
+                    .map(|m| m.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
+                    .unwrap_or_default(),
             })
             .collect();
         Table::new(rows).to_string()

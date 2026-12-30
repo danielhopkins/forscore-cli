@@ -5,7 +5,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Core Data epoch: seconds between Unix epoch (1970-01-01) and Core Data epoch (2001-01-01)
-const CORE_DATA_EPOCH_OFFSET: i64 = 978307200;
+pub const CORE_DATA_EPOCH_OFFSET: i64 = 978307200;
 
 const FORSCORE_CONTAINER: &str =
     "Library/Containers/com.mgsdevelopment.forscore/Data/Library/Preferences/library.4sl";
@@ -65,8 +65,10 @@ pub mod entity {
     pub const SCORE: i32 = 6;
     pub const META: i32 = 9;
     pub const COMPOSER: i32 = 10;
+    pub const DIFFICULTY: i32 = 11;
     pub const GENRE: i32 = 12;
     pub const KEYWORD: i32 = 13;
+    pub const RATING: i32 = 15;
     pub const SETLIST: i32 = 19;
 }
 

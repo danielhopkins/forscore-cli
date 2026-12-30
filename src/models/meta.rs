@@ -1,6 +1,6 @@
 use crate::db::entity;
 use crate::error::{ForScoreError, Result};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,18 +26,10 @@ pub struct Keyword {
 
 /// List all composers
 pub fn list_composers(conn: &Connection, unused_only: bool) -> Result<Vec<Composer>> {
-    let sql = if unused_only {
-        "SELECT m.Z_PK, m.ZVALUE,
+    let sql = "SELECT m.Z_PK, m.ZVALUE,
                 (SELECT COUNT(*) FROM Z_4COMPOSERS c WHERE c.Z_10COMPOSERS = m.Z_PK) as score_count
          FROM ZMETA m WHERE m.Z_ENT = ?
-         HAVING score_count = 0
-         ORDER BY m.ZVALUE"
-    } else {
-        "SELECT m.Z_PK, m.ZVALUE,
-                (SELECT COUNT(*) FROM Z_4COMPOSERS c WHERE c.Z_10COMPOSERS = m.Z_PK) as score_count
-         FROM ZMETA m WHERE m.Z_ENT = ?
-         ORDER BY m.ZVALUE"
-    };
+         ORDER BY m.ZVALUE";
 
     let mut stmt = conn.prepare(sql)?;
 
@@ -159,23 +151,7 @@ pub fn get_or_create_composer(conn: &Connection, name: &str) -> Result<i64> {
         return Ok(composer.id);
     }
 
-    // Create new
-    let max_pk: i64 = conn.query_row("SELECT COALESCE(MAX(Z_PK), 0) FROM ZMETA", [], |row| {
-        row.get(0)
-    })?;
-
-    conn.execute(
-        "INSERT INTO ZMETA (Z_PK, Z_ENT, Z_OPT, ZVALUE) VALUES (?, ?, 1, ?)",
-        rusqlite::params![max_pk + 1, entity::COMPOSER, name],
-    )?;
-
-    // Update Z_PRIMARYKEY
-    conn.execute(
-        "UPDATE Z_PRIMARYKEY SET Z_MAX = ? WHERE Z_ENT = ?",
-        [max_pk + 1, entity::META as i64],
-    )?;
-
-    Ok(max_pk + 1)
+    insert_meta(conn, entity::COMPOSER, "ZVALUE", name)
 }
 
 /// Get or create a genre, returning its ID
@@ -189,15 +165,55 @@ pub fn get_or_create_genre(conn: &Connection, name: &str) -> Result<i64> {
         return Ok(id);
     }
 
-    // Create new
-    let max_pk: i64 = conn.query_row("SELECT COALESCE(MAX(Z_PK), 0) FROM ZMETA", [], |row| {
-        row.get(0)
-    })?;
+    insert_meta(conn, entity::GENRE, "ZVALUE2", name)
+}
 
-    conn.execute(
-        "INSERT INTO ZMETA (Z_PK, Z_ENT, Z_OPT, ZVALUE2) VALUES (?, ?, 1, ?)",
-        rusqlite::params![max_pk + 1, entity::GENRE, name],
+/// Replace the tags of an item. Tags that do not exist yet are created.
+pub fn set_tags(conn: &Connection, item_id: i64, tags: &[String]) -> Result<()> {
+    conn.execute("DELETE FROM Z_4KEYWORDS WHERE Z_4ITEMS5 = ?", [item_id])?;
+
+    for tag in tags {
+        let existing = conn
+            .query_row(
+                "SELECT Z_PK FROM ZMETA WHERE Z_ENT = ? AND ZVALUE3 = ? ORDER BY Z_PK LIMIT 1",
+                rusqlite::params![entity::KEYWORD, tag],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let tag_id = match existing {
+            Some(id) => id,
+            None => insert_meta(conn, entity::KEYWORD, "ZVALUE3", tag)?,
+        };
+        conn.execute(
+            "INSERT INTO Z_4KEYWORDS (Z_4ITEMS5, Z_13KEYWORDS) VALUES (?, ?)",
+            [item_id, tag_id],
+        )?;
+    }
+
+    Ok(())
+}
+
+/// Insert a ZMETA row and return its ID.
+///
+/// All ZMETA types share one key counter. forScore takes the next key from it, so the counter
+/// must never be lower than the highest key in use.
+fn insert_meta(conn: &Connection, entity: i32, column: &str, value: &str) -> Result<i64> {
+    let id: i64 = conn.query_row(
+        "SELECT 1 + MAX(
+             (SELECT COALESCE(MAX(Z_PK), 0) FROM ZMETA),
+             (SELECT COALESCE(MAX(Z_MAX), 0) FROM Z_PRIMARYKEY WHERE Z_ENT = ?))",
+        [entity::META],
+        |row| row.get(0),
     )?;
 
-    Ok(max_pk + 1)
+    conn.execute(
+        &format!("INSERT INTO ZMETA (Z_PK, Z_ENT, Z_OPT, {column}) VALUES (?, ?, 1, ?)"),
+        rusqlite::params![id, entity, value],
+    )?;
+    conn.execute(
+        "UPDATE Z_PRIMARYKEY SET Z_MAX = ? WHERE Z_ENT = ?",
+        [id, entity::META as i64],
+    )?;
+
+    Ok(id)
 }
