@@ -314,6 +314,30 @@ fn edit_bookmark_links_rating_and_difficulty() {
 }
 
 #[test]
+fn damaged_ratings_can_be_shown() {
+    let library = Library::new();
+    for (value, line) in [
+        (-2, "Rating:      (-2)"),
+        (i32::MAX, "Rating:     ★★★★★ (2147483647)"),
+    ] {
+        library.execute(&format!(
+            "UPDATE ZMETA SET ZVALUE5 = {value} WHERE Z_PK = 33;
+             UPDATE ZITEM SET ZRATING = 33 WHERE Z_PK = 3;"
+        ));
+        for command in [["scores", "show", "1"], ["bookmarks", "show", "3"]] {
+            let output = library.run(&command);
+            assert!(
+                output.stdout.contains(line),
+                "{}{}",
+                output.stdout,
+                output.stderr
+            );
+        }
+        assert!(library.run(&["scores", "ls"]).ok);
+    }
+}
+
+#[test]
 fn refused_edit_changes_nothing() {
     let library = Library::new();
     let before = library.bytes();
