@@ -9,29 +9,17 @@ pub struct Score {
     pub id: i64,
     pub path: String,
     pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub rating: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<MusicalKey>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub bpm: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub start_page: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub end_page: Option<i32>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub composers: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub genres: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
 }
 
@@ -80,9 +68,9 @@ impl Score {
             .filter_map(|r| r.ok())
             .collect();
 
-        // Load keywords
+        // Load keywords (tags, uses ZVALUE3)
         let mut stmt = conn.prepare(
-            "SELECT m.ZVALUE FROM ZMETA m
+            "SELECT m.ZVALUE3 FROM ZMETA m
              JOIN Z_4KEYWORDS k ON m.Z_PK = k.Z_13KEYWORDS
              WHERE k.Z_4ITEMS5 = ?",
         )?;
@@ -91,9 +79,9 @@ impl Score {
             .filter_map(|r| r.ok())
             .collect();
 
-        // Load labels
+        // Load labels (uses ZVALUE4)
         let mut stmt = conn.prepare(
-            "SELECT m.ZVALUE FROM ZMETA m
+            "SELECT m.ZVALUE4 FROM ZMETA m
              JOIN Z_4LABELS l ON m.Z_PK = l.Z_14LABELS
              WHERE l.Z_4ITEMS2 = ?",
         )?;

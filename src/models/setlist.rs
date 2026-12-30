@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 pub struct Setlist {
     pub id: i64,
     pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<String>,
     pub score_count: i32,
 }

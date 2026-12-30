@@ -1,7 +1,9 @@
+use chrono::Local;
 use serde::Serialize;
 use tabled::{Table, Tabled};
 
 use crate::models::score::Bookmark;
+use crate::models::suspect::Suspect;
 use crate::models::{Composer, Genre, Keyword, Library, Score, Setlist};
 
 /// Output format helper
@@ -244,6 +246,51 @@ impl ToTable for Bookmark {
                     (Some(s), None) => format!("{}", s),
                     _ => String::new(),
                 },
+            })
+            .collect();
+        Table::new(rows).to_string()
+    }
+}
+
+#[derive(Tabled)]
+struct SuspectRow {
+    #[tabled(rename = "ID")]
+    id: i64,
+    #[tabled(rename = "Type")]
+    kind: String,
+    #[tabled(rename = "Title")]
+    title: String,
+    #[tabled(rename = "Field")]
+    field: String,
+    #[tabled(rename = "Stored")]
+    stored: i64,
+    #[tabled(rename = "forScore reads")]
+    reads_as: String,
+    #[tabled(rename = "If wrong, meant")]
+    intended: String,
+    #[tabled(rename = "Wrong?")]
+    confidence: String,
+    #[tabled(rename = "Last change")]
+    modified: String,
+}
+
+impl ToTable for Suspect {
+    fn to_table(items: &[Self]) -> String {
+        let rows: Vec<SuspectRow> = items
+            .iter()
+            .map(|s| SuspectRow {
+                id: s.id,
+                kind: s.kind.to_string(),
+                title: truncate(&s.title, 40),
+                field: s.field.to_string(),
+                stored: s.stored,
+                reads_as: s.reads_as.clone(),
+                intended: s.intended.clone().unwrap_or_default(),
+                confidence: s.confidence.to_string(),
+                modified: s
+                    .modified
+                    .map(|m| m.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
+                    .unwrap_or_default(),
             })
             .collect();
         Table::new(rows).to_string()

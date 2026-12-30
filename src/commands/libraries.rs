@@ -25,10 +25,12 @@ pub fn handle(cmd: LibrariesCommand) -> Result<()> {
                 score.load_metadata(&conn)?;
             }
 
-            println!(
-                "Library: {} ({} scores)\n",
-                library.title, library.score_count
-            );
+            if !json {
+                println!(
+                    "Library: {} ({} scores)\n",
+                    library.title, library.score_count
+                );
+            }
             output(&scores, json);
         }
 

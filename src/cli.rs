@@ -133,13 +133,13 @@ pub enum ScoresCommand {
         /// Find items with no key set
         #[arg(long)]
         no_key: bool,
-        /// Filter by minimum rating (1-6)
+        /// Filter by minimum rating (1-5)
         #[arg(long)]
         rating: Option<i32>,
         /// Find items with no rating set
         #[arg(long)]
         no_rating: bool,
-        /// Filter by difficulty (1-5)
+        /// Filter by difficulty (1-3)
         #[arg(long)]
         difficulty: Option<i32>,
         /// Limit number of results
@@ -181,13 +181,13 @@ pub enum ScoresCommand {
         /// Set key (e.g., "C Major", "F# Minor")
         #[arg(long)]
         key: Option<String>,
-        /// Set rating (1-6)
+        /// Set rating (1-5)
         #[arg(long)]
         rating: Option<i32>,
-        /// Set difficulty (1-5)
+        /// Set difficulty (1-3)
         #[arg(long)]
         difficulty: Option<i32>,
-        /// Set tags (comma-separated)
+        /// Set tags (comma-separated). Replaces all tags, "" removes them
         #[arg(long)]
         tags: Option<String>,
         /// Preview changes without applying
@@ -396,10 +396,10 @@ pub enum BookmarksCommand {
         /// Set key (e.g., "C Major", "F# Minor")
         #[arg(long)]
         key: Option<String>,
-        /// Set rating (1-6)
+        /// Set rating (1-5)
         #[arg(long)]
         rating: Option<i32>,
-        /// Set difficulty (1-5)
+        /// Set difficulty (1-3)
         #[arg(long)]
         difficulty: Option<i32>,
         /// Preview changes without applying
@@ -420,5 +420,15 @@ pub enum FixesCommand {
         /// Actually delete the duplicates
         #[arg(long)]
         apply: bool,
+    },
+    /// List keys, ratings and difficulties that version 2.6.0 or older may have stored wrong.
+    /// Changes nothing
+    SuspectValues {
+        /// Also list values that are unlikely to be wrong
+        #[arg(long)]
+        all: bool,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
     },
 }

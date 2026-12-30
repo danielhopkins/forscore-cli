@@ -4,7 +4,8 @@ use crate::error::Result;
 use crate::itm::{update_itm, ItmUpdate};
 use crate::models::key::MusicalKey;
 use crate::models::library::resolve_library;
-use crate::models::meta::{get_or_create_composer, get_or_create_genre};
+use crate::models::meta::{get_or_create_composer, get_or_create_genre, set_tags};
+use crate::models::scale::{DIFFICULTY, RATING};
 use crate::models::score::{
     list_scores, list_scores_in_library, list_scores_in_setlist, resolve_score, search_scores,
 };
@@ -67,7 +68,7 @@ pub fn handle(cmd: ScoresCommand) -> Result<()> {
             let conn = open_readonly()?;
 
             let key_code = if let Some(k) = key {
-                Some(MusicalKey::try_from(k.as_str())?.code)
+                Some(k.parse::<MusicalKey>()?.code)
             } else {
                 None
             };
@@ -120,7 +121,7 @@ pub fn handle(cmd: ScoresCommand) -> Result<()> {
             key,
             rating,
             difficulty,
-            tags: _,
+            tags,
             dry_run,
         } => {
             if !dry_run {
@@ -134,6 +135,18 @@ pub fn handle(cmd: ScoresCommand) -> Result<()> {
             };
 
             let score = resolve_score(&conn, &identifier)?;
+
+            // Check all values before the first write, so that an error changes nothing
+            let key = key
+                .as_deref()
+                .map(|k| k.parse::<MusicalKey>())
+                .transpose()?;
+            let rating_row = rating.map(|r| RATING.find_row(&conn, r)).transpose()?;
+            let difficulty_row = difficulty
+                .map(|d| DIFFICULTY.find_row(&conn, d))
+                .transpose()?;
+            let tags = tags.as_deref().map(parse_tags);
+            let conn = conn.unchecked_transaction()?;
 
             if dry_run {
                 println!("Dry run - would update score ID {}:", score.id);
@@ -153,49 +166,40 @@ pub fn handle(cmd: ScoresCommand) -> Result<()> {
             }
 
             // Update key
-            if let Some(key_str) = &key {
-                let key_obj = MusicalKey::try_from(key_str.as_str())?;
+            if let Some(key) = &key {
                 if dry_run {
                     println!(
                         "  Key: {} -> {}",
-                        score.key.map(|k| k.to_string()).unwrap_or_default(),
-                        key_obj
+                        score
+                            .key
+                            .as_ref()
+                            .map(|k| k.to_string())
+                            .unwrap_or_default(),
+                        key
                     );
                 } else {
                     conn.execute(
                         "UPDATE ZITEM SET ZKEY = ? WHERE Z_PK = ?",
-                        [key_obj.code as i64, score.id],
+                        [key.code as i64, score.id],
                     )?;
                 }
             }
 
             // Update rating
-            if let Some(r) = rating {
-                if !(1..=6).contains(&r) {
-                    return Err(crate::error::ForScoreError::InvalidRating(r));
-                }
+            if let (Some(r), Some(row_id)) = (rating, rating_row) {
                 if dry_run {
                     println!("  Rating: {} -> {}", score.rating.unwrap_or(0), r);
                 } else {
-                    conn.execute(
-                        "UPDATE ZITEM SET ZRATING = ? WHERE Z_PK = ?",
-                        [r as i64, score.id],
-                    )?;
+                    RATING.link(&conn, score.id, row_id)?;
                 }
             }
 
             // Update difficulty
-            if let Some(d) = difficulty {
-                if !(1..=5).contains(&d) {
-                    return Err(crate::error::ForScoreError::InvalidDifficulty(d));
-                }
+            if let (Some(d), Some(row_id)) = (difficulty, difficulty_row) {
                 if dry_run {
                     println!("  Difficulty: {} -> {}", score.difficulty.unwrap_or(0), d);
                 } else {
-                    conn.execute(
-                        "UPDATE ZITEM SET ZDIFFICULTY = ? WHERE Z_PK = ?",
-                        [d as i64, score.id],
-                    )?;
+                    DIFFICULTY.link(&conn, score.id, row_id)?;
                 }
             }
 
@@ -243,20 +247,31 @@ pub fn handle(cmd: ScoresCommand) -> Result<()> {
                 }
             }
 
+            // Update tags
+            if let Some(tags) = &tags {
+                if dry_run {
+                    println!(
+                        "  Tags: {} -> {}",
+                        score.keywords.join(", "),
+                        tags.join(", ")
+                    );
+                } else {
+                    set_tags(&conn, score.id, tags)?;
+                }
+            }
+
             if !dry_run {
                 // Mark the score as modified (update timestamp and version)
                 mark_modified(&conn, score.id)?;
+                conn.commit()?;
 
                 // Also update the ITM file for sync
                 let mut itm_update = ItmUpdate::new();
                 itm_update.title = title.clone();
                 itm_update.composer = composer.clone();
                 itm_update.genre = genre.clone();
-                if let Some(key_str) = &key {
-                    if let Ok(key_obj) = MusicalKey::try_from(key_str.as_str()) {
-                        itm_update.key = Some(key_obj.code as i64);
-                    }
-                }
+                itm_update.key = key.map(|k| k.code as i64);
+                itm_update.tags = tags.clone();
                 itm_update.rating = rating.map(|r| r as i64);
                 itm_update.difficulty = difficulty.map(|d| d as i64);
 
@@ -273,4 +288,15 @@ pub fn handle(cmd: ScoresCommand) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Split a comma-separated list of tags. An empty string gives an empty list.
+fn parse_tags(list: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for tag in list.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+        if !tags.iter().any(|t| t == tag) {
+            tags.push(tag.to_string());
+        }
+    }
+    tags
 }

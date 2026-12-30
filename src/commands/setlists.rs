@@ -30,10 +30,12 @@ pub fn handle(cmd: SetlistsCommand) -> Result<()> {
                 score.load_metadata(&conn)?;
             }
 
-            println!(
-                "Setlist: {} ({} scores)\n",
-                setlist.title, setlist.score_count
-            );
+            if !json {
+                println!(
+                    "Setlist: {} ({} scores)\n",
+                    setlist.title, setlist.score_count
+                );
+            }
             output(&scores, json);
         }
 

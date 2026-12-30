@@ -2,6 +2,8 @@ use crate::cli::FixesCommand;
 use crate::db::{entity, open_readonly, open_readwrite, warn_if_running};
 use crate::error::{ForScoreError, Result};
 use crate::itm::{delete_bookmark_from_itm, read_itm, sync_folder_path, write_itm};
+use crate::models::suspect::{find_suspects, Confidence, Suspect};
+use crate::output::output;
 use plist::Value;
 use rusqlite::Connection;
 use std::collections::HashSet;
@@ -94,9 +96,68 @@ pub fn handle(cmd: FixesCommand) -> Result<()> {
                 println!("Run with --apply to delete duplicates.");
             }
         }
+
+        FixesCommand::SuspectValues { all, json } => {
+            let conn = open_readonly()?;
+            let mut suspects = find_suspects(&conn)?;
+
+            let found = suspects.len();
+            if !all {
+                suspects.retain(|s| s.confidence != Confidence::Unlikely);
+            }
+            let hidden = found - suspects.len();
+
+            if json {
+                output(&suspects, true);
+            } else {
+                print_suspects(&suspects, hidden);
+            }
+        }
     }
 
     Ok(())
+}
+
+fn print_suspects(suspects: &[Suspect], hidden: usize) {
+    if suspects.is_empty() {
+        println!("No suspect values found.");
+    } else {
+        output(suspects, false);
+        println!();
+        for (confidence, meaning) in [
+            (
+                Confidence::Certain,
+                "the stored value is not valid in forScore",
+            ),
+            (
+                Confidence::VeryProbable,
+                "a rare key that old versions stored for C or F",
+            ),
+            (
+                Confidence::Possible,
+                "a normal value, but old versions stored the same number for another one",
+            ),
+            (
+                Confidence::Unlikely,
+                "as \"possible\", but not changed since before the first version of this tool",
+            ),
+        ] {
+            let count = suspects
+                .iter()
+                .filter(|s| s.confidence == confidence)
+                .count();
+            if count > 0 {
+                println!("{count} {confidence}: {meaning}");
+            }
+        }
+        println!();
+        println!("\"If wrong, meant\" is the value to set if forscore 2.6.0 or older wrote it.");
+        println!("Check each value against the score before you change it.");
+    }
+    if hidden > 0 {
+        println!("{hidden} unlikely value(s) not shown. Use --all to list them.");
+    }
+    println!("This command changed nothing.");
 }
 
 struct DuplicateBookmark {

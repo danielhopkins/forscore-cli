@@ -3,8 +3,10 @@ use crate::db::{mark_modified, open_readonly, open_readwrite, warn_if_running};
 use crate::error::{ForScoreError, Result};
 use crate::models::key::MusicalKey;
 use crate::models::meta::{get_or_create_composer, get_or_create_genre};
+use crate::models::scale::{Scale, DIFFICULTY, RATING};
 use crate::models::score::get_score_by_id;
 use csv::Reader;
+use rusqlite::Connection;
 use std::fs::File;
 
 pub fn handle(cmd: ImportCommand) -> Result<()> {
@@ -19,6 +21,9 @@ pub fn handle(cmd: ImportCommand) -> Result<()> {
             } else {
                 open_readwrite()?
             };
+
+            // One transaction, so that an error in the middle of the file changes nothing
+            let conn = conn.unchecked_transaction()?;
 
             let csv_file = File::open(&file)?;
             let mut rdr = Reader::from_reader(csv_file);
@@ -39,6 +44,9 @@ pub fn handle(cmd: ImportCommand) -> Result<()> {
 
             let mut updated = 0;
             let mut errors = 0;
+            let mut refused_keys = 0;
+            let mut refused_ratings = 0;
+            let mut refused_difficulties = 0;
 
             for result in rdr.records() {
                 let record = result?;
@@ -83,14 +91,17 @@ pub fn handle(cmd: ImportCommand) -> Result<()> {
                 if let Some(idx) = key_idx {
                     if let Some(key_str) = record.get(idx) {
                         if !key_str.is_empty() {
-                            if let Ok(key) = MusicalKey::try_from(key_str) {
-                                if dry_run {
-                                    println!("  key = {key}");
-                                } else {
+                            match key_str.parse::<MusicalKey>() {
+                                Ok(key) if dry_run => println!("  key = {key}"),
+                                Ok(key) => {
                                     conn.execute(
                                         "UPDATE ZITEM SET ZKEY = ? WHERE Z_PK = ?",
                                         [key.code as i64, id],
                                     )?;
+                                }
+                                Err(e) => {
+                                    eprintln!("Score ID {id}: key refused. {e}");
+                                    refused_keys += 1;
                                 }
                             }
                         }
@@ -98,38 +109,16 @@ pub fn handle(cmd: ImportCommand) -> Result<()> {
                 }
 
                 // Update rating
-                if let Some(idx) = rating_idx {
-                    if let Some(rating_str) = record.get(idx) {
-                        if let Ok(rating) = rating_str.parse::<i32>() {
-                            if (1..=6).contains(&rating) {
-                                if dry_run {
-                                    println!("  rating = {}", rating);
-                                } else {
-                                    conn.execute(
-                                        "UPDATE ZITEM SET ZRATING = ? WHERE Z_PK = ?",
-                                        [rating as i64, id],
-                                    )?;
-                                }
-                            }
-                        }
+                if let Some(text) = rating_idx.and_then(|idx| record.get(idx)) {
+                    if !import_scale(&conn, &RATING, id, text, dry_run)? {
+                        refused_ratings += 1;
                     }
                 }
 
                 // Update difficulty
-                if let Some(idx) = difficulty_idx {
-                    if let Some(diff_str) = record.get(idx) {
-                        if let Ok(diff) = diff_str.parse::<i32>() {
-                            if (1..=5).contains(&diff) {
-                                if dry_run {
-                                    println!("  difficulty = {}", diff);
-                                } else {
-                                    conn.execute(
-                                        "UPDATE ZITEM SET ZDIFFICULTY = ? WHERE Z_PK = ?",
-                                        [diff as i64, id],
-                                    )?;
-                                }
-                            }
-                        }
+                if let Some(text) = difficulty_idx.and_then(|idx| record.get(idx)) {
+                    if !import_scale(&conn, &DIFFICULTY, id, text, dry_run)? {
+                        refused_difficulties += 1;
                     }
                 }
 
@@ -177,6 +166,17 @@ pub fn handle(cmd: ImportCommand) -> Result<()> {
                 updated += 1;
             }
 
+            if !dry_run {
+                conn.commit()?;
+            }
+
+            if refused_keys + refused_ratings + refused_difficulties > 0 {
+                println!(
+                    "\nRefused values (see the messages above): {refused_keys} key(s), \
+                     {refused_ratings} rating(s), {refused_difficulties} difficulty value(s)"
+                );
+            }
+
             if dry_run {
                 println!(
                     "\nDry run complete. Would update {} scores ({} errors)",
@@ -189,4 +189,35 @@ pub fn handle(cmd: ImportCommand) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Import a rating or difficulty cell. Returns false if the value was refused.
+fn import_scale(
+    conn: &Connection,
+    scale: &Scale,
+    id: i64,
+    text: &str,
+    dry_run: bool,
+) -> Result<bool> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(true);
+    }
+
+    let name = scale.name;
+    let Ok(value) = text.parse::<i32>() else {
+        eprintln!("Score ID {id}: {name} refused. Not a number: {text}");
+        return Ok(false);
+    };
+
+    match scale.find_row(conn, value) {
+        Ok(_) if dry_run => println!("  {name} = {value}"),
+        Ok(row_id) => scale.link(conn, id, row_id)?,
+        Err(ForScoreError::Database(e)) => return Err(e.into()),
+        Err(e) => {
+            eprintln!("Score ID {id}: {name} refused. {e}");
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

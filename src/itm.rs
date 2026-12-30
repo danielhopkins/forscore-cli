@@ -75,6 +75,7 @@ pub struct ItmUpdate {
     pub title: Option<String>,
     pub composer: Option<String>,
     pub genre: Option<String>,
+    pub tags: Option<Vec<String>>,
     pub key: Option<i64>,
     pub rating: Option<i64>,
     pub difficulty: Option<i64>,
@@ -86,6 +87,7 @@ impl ItmUpdate {
             title: None,
             composer: None,
             genre: None,
+            tags: None,
             key: None,
             rating: None,
             difficulty: None,
@@ -96,6 +98,7 @@ impl ItmUpdate {
         self.title.is_none()
             && self.composer.is_none()
             && self.genre.is_none()
+            && self.tags.is_none()
             && self.key.is_none()
             && self.rating.is_none()
             && self.difficulty.is_none()
@@ -135,6 +138,14 @@ pub fn update_itm(pdf_path: &str, update: &ItmUpdate) -> Result<bool> {
 
     if let Some(genre) = &update.genre {
         dict.insert("genre".to_string(), Value::String(genre.clone()));
+    }
+
+    if let Some(tags) = &update.tags {
+        if tags.is_empty() {
+            dict.remove("keywords");
+        } else {
+            dict.insert("keywords".to_string(), Value::String(tags.join(", ")));
+        }
     }
 
     if let Some(key) = update.key {
