@@ -151,13 +151,14 @@ fn print_suspects(suspects: &[Suspect], hidden: usize) {
             }
         }
         println!();
-        println!("\"If wrong, meant\" is the value to set if forscore 2.6.0 or older wrote it.");
+        println!("\"If wrong, meant\" is the value to set if an old version of forscore wrote it:");
+        println!("2.6.0 or older for keys, 2.7.0 or older for ratings and difficulties.");
         println!("Check each value against the score before you change it.");
     }
     if hidden > 0 {
         println!("{hidden} unlikely value(s) not shown. Use --all to list them.");
     }
-    println!("This command changed nothing.");
+    println!("This command changed no data.");
 }
 
 struct DuplicateBookmark {

@@ -2,6 +2,7 @@ use chrono::Local;
 use serde::Serialize;
 use tabled::{Table, Tabled};
 
+use crate::models::scale::RATING;
 use crate::models::score::Bookmark;
 use crate::models::suspect::Suspect;
 use crate::models::{Composer, Genre, Keyword, Library, Score, Setlist};
@@ -13,6 +14,11 @@ pub fn output<T: Serialize + ToTable>(items: &[T], json: bool) {
     } else {
         println!("{}", T::to_table(items));
     }
+}
+
+/// Stars for a rating. A damaged library can hold a number that is out of range.
+pub fn stars(rating: i32) -> String {
+    "★".repeat(rating.clamp(0, RATING.max) as usize)
 }
 
 /// Output single score with clean formatting
@@ -30,7 +36,7 @@ pub fn output_score(score: &Score, json: bool) {
             println!("Key:        {key}");
         }
         if let Some(rating) = score.rating {
-            println!("Rating:     {} ({})", "★".repeat(rating as usize), rating);
+            println!("Rating:     {} ({})", stars(rating), rating);
         }
         if let Some(difficulty) = score.difficulty {
             println!("Difficulty: {}", difficulty);
@@ -96,7 +102,7 @@ impl ToTable for Score {
                 title: truncate(&s.title, 40),
                 composer: truncate(&s.composers.first().cloned().unwrap_or_default(), 30),
                 key: s.key.as_ref().map(|k| k.to_string()).unwrap_or_default(),
-                rating: s.rating.map(|r| "★".repeat(r as usize)).unwrap_or_default(),
+                rating: s.rating.map(stars).unwrap_or_default(),
             })
             .collect();
         Table::new(rows).to_string()

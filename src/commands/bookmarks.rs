@@ -6,7 +6,7 @@ use crate::models::key::MusicalKey;
 use crate::models::meta::{get_or_create_composer, get_or_create_genre};
 use crate::models::scale::{DIFFICULTY, RATING};
 use crate::models::score::{get_bookmark_by_id, list_bookmarks, resolve_score};
-use crate::output::output;
+use crate::output::{output, stars};
 
 pub fn handle(cmd: BookmarksCommand) -> Result<()> {
     match cmd {
@@ -46,7 +46,7 @@ pub fn handle(cmd: BookmarksCommand) -> Result<()> {
                     println!("Key:        {key}");
                 }
                 if let Some(rating) = bookmark.rating {
-                    println!("Rating:     {} ({})", "★".repeat(rating as usize), rating);
+                    println!("Rating:     {} ({})", stars(rating), rating);
                 }
                 if let Some(difficulty) = bookmark.difficulty {
                     println!("Difficulty: {}", difficulty);

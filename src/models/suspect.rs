@@ -1,9 +1,11 @@
-//! Finds values that forscore-cli 2.6.0 and older may have stored wrong.
+//! Finds values that old versions of forscore-cli may have stored wrong.
 //!
 //! Those versions made two mistakes when they stored a value:
-//! - Keys: they used 0 for a natural and 1 for a sharp. forScore uses 0 for a flat, 1 for a
-//!   natural and 2 for a sharp. "C Major" became 100, which forScore reads as Cb Major.
-//! - Rating and difficulty: they stored the number itself, not the ID of the row that holds it.
+//! - Keys (2.6.0 and older): they used 0 for a natural and 1 for a sharp. forScore uses 0 for a
+//!   flat, 1 for a natural and 2 for a sharp. "C Major" became 100, which forScore reads as
+//!   Cb Major.
+//! - Rating and difficulty (2.7.0 and older): they stored the number itself, not the ID of the
+//!   row that holds it.
 //!
 //! This module only reads.
 
@@ -118,8 +120,9 @@ fn check_key(code: i64) -> Option<(Confidence, String, Option<String>)> {
 fn find_scale(conn: &Connection, scale: &Scale) -> Result<Vec<Suspect>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT i.Z_PK, i.Z_ENT, i.ZTITLE, i.ZPATH, i.ZMODIFIED, i.{} AS stored,
-                (SELECT m.{} FROM ZMETA m WHERE m.Z_PK = i.{} AND m.Z_ENT = ?) AS value
+                m.Z_PK IS NOT NULL AS has_row, m.{} AS value
          FROM ZITEM i
+         LEFT JOIN ZMETA m ON m.Z_PK = i.{} AND m.Z_ENT = ?
          WHERE i.Z_ENT IN (?, ?) AND stored IS NOT NULL AND stored <> 0",
         scale.item_column, scale.value_column, scale.item_column
     ))?;
@@ -128,6 +131,7 @@ fn find_scale(conn: &Connection, scale: &Scale) -> Result<Vec<Suspect>> {
     let mut suspects = Vec::new();
     while let Some(row) = rows.next()? {
         let link: i64 = row.get("stored")?;
+        let has_row: bool = row.get("has_row")?;
         let value: Option<i64> = row.get("value")?;
         let from_old_version = (1..=scale.old_max).contains(&link);
         let intended = (1..=scale.max as i64)
@@ -142,6 +146,13 @@ fn find_scale(conn: &Connection, scale: &Scale) -> Result<Vec<Suspect>> {
                 (Confidence::Possible, v.to_string())
             }
             Some(v) => (Confidence::Certain, format!("{v}, not valid")),
+            // The row is there, so the link can be right
+            None if has_row => {
+                if !from_old_version {
+                    continue;
+                }
+                (Confidence::Possible, "no value".to_string())
+            }
             None => (Confidence::Certain, "broken link".to_string()),
         };
         suspects.push(suspect(row, scale.name, confidence, reads_as, intended)?);
@@ -178,8 +189,10 @@ fn suspect(
         reads_as,
         intended,
         confidence,
+        // A damaged library can hold a date that is out of range
         modified: modified
-            .and_then(|m| DateTime::from_timestamp(m as i64 + CORE_DATA_EPOCH_OFFSET, 0)),
+            .and_then(|m| (m as i64).checked_add(CORE_DATA_EPOCH_OFFSET))
+            .and_then(|seconds| DateTime::from_timestamp(seconds, 0)),
     })
 }
 

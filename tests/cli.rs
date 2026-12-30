@@ -314,6 +314,30 @@ fn edit_bookmark_links_rating_and_difficulty() {
 }
 
 #[test]
+fn damaged_ratings_can_be_shown() {
+    let library = Library::new();
+    for (value, line) in [
+        (-2, "Rating:      (-2)"),
+        (i32::MAX, "Rating:     ★★★★★ (2147483647)"),
+    ] {
+        library.execute(&format!(
+            "UPDATE ZMETA SET ZVALUE5 = {value} WHERE Z_PK = 33;
+             UPDATE ZITEM SET ZRATING = 33 WHERE Z_PK = 3;"
+        ));
+        for command in [["scores", "show", "1"], ["bookmarks", "show", "3"]] {
+            let output = library.run(&command);
+            assert!(
+                output.stdout.contains(line),
+                "{}{}",
+                output.stdout,
+                output.stderr
+            );
+        }
+        assert!(library.run(&["scores", "ls"]).ok);
+    }
+}
+
+#[test]
 fn refused_edit_changes_nothing() {
     let library = Library::new();
     let before = library.bytes();
@@ -413,6 +437,43 @@ fn import_links_values_and_names_refused_ones() {
             output.stdout
         );
     }
+}
+
+#[test]
+fn import_ignores_rows_that_change_nothing() {
+    let library = Library::new();
+    library.execute("INSERT INTO Z_4COMPOSERS (Z_4ITEMS1, Z_10COMPOSERS) VALUES (1, 11)");
+    let before = library.bytes();
+
+    // Row 1 has the values of the library. Row 2 has empty cells and a refused rating.
+    let csv = "id,title,composer,genre,key,rating,difficulty\n\
+               1,Full,Used Composer; Unused Composer,Test Genre, C Major ,3,2\n\
+               2,,,,   ,9,\n";
+    let dry = library.import(csv, &["--dry-run"]);
+    assert!(
+        dry.stdout.contains("Would update 0 scores"),
+        "{}",
+        dry.stdout
+    );
+    let output = library.import(csv, &[]);
+    assert!(
+        output.stdout.contains("Updated 0 scores"),
+        "{}",
+        output.stdout
+    );
+    assert!(!output.stderr.contains("key refused"), "{}", output.stderr);
+    assert!(library.bytes() == before);
+
+    let output = library.import("id,key,rating\n1, C Major ,3\n2, Bb Major ,\n", &[]);
+    assert!(
+        output.stdout.contains("Updated 1 scores"),
+        "{}",
+        output.stdout
+    );
+    assert_eq!(library.item(BARE_SCORE, "ZKEY"), Some(700));
+    assert_eq!(library.item(BARE_SCORE, "Z_OPT"), Some(2));
+    assert_eq!(library.item(SCORE, "Z_OPT"), Some(1));
+    assert_eq!(library.item(SCORE, "ZMODIFIED"), None);
 }
 
 #[test]
@@ -579,7 +640,7 @@ fn suspect_values_judges_each_value_and_changes_nothing() {
         "2 very probable",
         "4 possible",
         "1 unlikely value(s) not shown",
-        "This command changed nothing.",
+        "This command changed no data.",
     ] {
         assert!(text.stdout.contains(part), "{}", text.stdout);
     }
@@ -594,4 +655,58 @@ fn suspect_values_in_a_clean_library() {
     assert!(text.starts_with("No suspect values found."), "{text}");
     let json = library.run(&["fixes", "suspect-values", "--json"]).json();
     assert_eq!(json, serde_json::json!([]));
+}
+
+#[test]
+fn suspect_values_with_a_damaged_date() {
+    let library = Library::new();
+    library.execute(
+        "INSERT INTO ZITEM (Z_PK, Z_ENT, Z_OPT, ZPATH, ZTITLE, ZMODIFIED, ZKEY) VALUES
+           (101, 6, 1, 'a.pdf', 'Large', 1e20, 100),
+           (102, 6, 1, 'b.pdf', 'Infinite', 9e999, 100),
+           (103, 6, 1, 'c.pdf', 'Negative', -9e999, 100);",
+    );
+    let found = library
+        .run(&["fixes", "suspect-values", "--all", "--json"])
+        .json();
+    for id in [101, 102, 103] {
+        let suspect = found.as_array().unwrap().iter().find(|s| s["id"] == id);
+        assert!(suspect.unwrap()["modified"].is_null(), "{found}");
+    }
+    assert!(library.run(&["fixes", "suspect-values", "--all"]).ok);
+}
+
+#[test]
+fn suspect_values_with_a_row_that_has_no_value() {
+    let library = Library::new();
+    library.execute(
+        "INSERT INTO ZMETA (Z_PK, Z_ENT, Z_OPT) VALUES (4, 15, 1), (50, 15, 1), (2, 11, 1);
+         INSERT INTO ZITEM (Z_PK, Z_ENT, Z_OPT, ZPATH, ZTITLE, ZMODIFIED, ZRATING, ZDIFFICULTY)
+           VALUES (101, 6, 1, 'a.pdf', 'Low ID', 800000000, 4, 2),
+                  (102, 6, 1, 'b.pdf', 'Old versions stored no 50', 800000000, 50, NULL);
+         UPDATE ZITEM SET ZKEY = NULL WHERE Z_PK = 1;",
+    );
+    let found = library
+        .run(&["fixes", "suspect-values", "--all", "--json"])
+        .json();
+    let found: Vec<_> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["id"].as_i64().unwrap(),
+                s["field"].as_str().unwrap(),
+                s["reads_as"].as_str().unwrap(),
+                s["confidence"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (101, "rating", "no value", "possible"),
+            (101, "difficulty", "no value", "possible"),
+        ]
+    );
 }
