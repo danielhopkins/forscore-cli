@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.8.0 (2026-12-30)
 
 ### Important: values from older versions can be wrong
 
