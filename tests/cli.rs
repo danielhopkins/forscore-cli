@@ -595,3 +595,57 @@ fn suspect_values_in_a_clean_library() {
     let json = library.run(&["fixes", "suspect-values", "--json"]).json();
     assert_eq!(json, serde_json::json!([]));
 }
+
+#[test]
+fn suspect_values_with_a_damaged_date() {
+    let library = Library::new();
+    library.execute(
+        "INSERT INTO ZITEM (Z_PK, Z_ENT, Z_OPT, ZPATH, ZTITLE, ZMODIFIED, ZKEY) VALUES
+           (101, 6, 1, 'a.pdf', 'Large', 1e20, 100),
+           (102, 6, 1, 'b.pdf', 'Infinite', 9e999, 100),
+           (103, 6, 1, 'c.pdf', 'Negative', -9e999, 100);",
+    );
+    let found = library
+        .run(&["fixes", "suspect-values", "--all", "--json"])
+        .json();
+    for id in [101, 102, 103] {
+        let suspect = found.as_array().unwrap().iter().find(|s| s["id"] == id);
+        assert!(suspect.unwrap()["modified"].is_null(), "{found}");
+    }
+    assert!(library.run(&["fixes", "suspect-values", "--all"]).ok);
+}
+
+#[test]
+fn suspect_values_with_a_row_that_has_no_value() {
+    let library = Library::new();
+    library.execute(
+        "INSERT INTO ZMETA (Z_PK, Z_ENT, Z_OPT) VALUES (4, 15, 1), (50, 15, 1), (2, 11, 1);
+         INSERT INTO ZITEM (Z_PK, Z_ENT, Z_OPT, ZPATH, ZTITLE, ZMODIFIED, ZRATING, ZDIFFICULTY)
+           VALUES (101, 6, 1, 'a.pdf', 'Low ID', 800000000, 4, 2),
+                  (102, 6, 1, 'b.pdf', 'Old versions stored no 50', 800000000, 50, NULL);
+         UPDATE ZITEM SET ZKEY = NULL WHERE Z_PK = 1;",
+    );
+    let found = library
+        .run(&["fixes", "suspect-values", "--all", "--json"])
+        .json();
+    let found: Vec<_> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["id"].as_i64().unwrap(),
+                s["field"].as_str().unwrap(),
+                s["reads_as"].as_str().unwrap(),
+                s["confidence"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (101, "rating", "no value", "possible"),
+            (101, "difficulty", "no value", "possible"),
+        ]
+    );
+}
